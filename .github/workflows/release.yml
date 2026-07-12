@@ -1,0 +1,67 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate tag
+        shell: bash
+        run: |
+          if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+            echo "tag must be a semantic version such as v1.2.3 or v1.2.3-rc.1" >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Verify
+        run: make verify
+
+      - name: Build release binaries
+        shell: bash
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            output="dist/pingprober_${VERSION}_linux_${arch}"
+            CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" GOTOOLCHAIN=local \
+              go build -trimpath -ldflags="-s -w" \
+              -o "${output}" ./cmd/pingprober
+          done
+          (
+            cd dist
+            sha256sum pingprober_* > SHA256SUMS
+          )
+
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          release_args=(--verify-tag --generate-notes --title "${VERSION}")
+          if [[ "${VERSION}" == *-* ]]; then
+            release_args+=(--prerelease)
+          fi
+          gh release create "${VERSION}" "${release_args[@]}" dist/*

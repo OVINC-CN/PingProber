@@ -1,9 +1,12 @@
 name: release
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Semantic version to release, for example v1.2.3"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -12,11 +15,24 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - name: Validate tag
+      - name: Validate version
         shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
-            echo "tag must be a semantic version such as v1.2.3 or v1.2.3-rc.1" >&2
+          if [[ ! "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+            echo "version must be a semantic version such as v1.2.3 or v1.2.3-rc.1" >&2
+            exit 1
+          fi
+
+      - name: Ensure version is unused
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${VERSION}" >/dev/null 2>&1; then
+            echo "tag ${VERSION} already exists; choose a new version" >&2
             exit 1
           fi
 
@@ -38,7 +54,7 @@ jobs:
       - name: Build release binaries
         shell: bash
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -57,10 +73,10 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          release_args=(--verify-tag --generate-notes --title "${VERSION}")
+          release_args=(--target "${GITHUB_SHA}" --generate-notes --title "${VERSION}")
           if [[ "${VERSION}" == *-* ]]; then
             release_args+=(--prerelease)
           fi

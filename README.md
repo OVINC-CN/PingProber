@@ -233,14 +233,15 @@ internal/app         生命周期编排与优雅退出
 
 ## 发布
 
-推送 `v` 开头的语义化版本 Tag 会触发 GitHub Actions：
+Tag 与 Release 由发布工作流一次性创建，不要提前手动创建或推送 Tag。在 GitHub 的 **Actions → release → Run workflow** 中选择要发布的分支并输入版本号，例如 `v1.0.0`。
+
+也可以使用 GitHub CLI 触发：
 
 ```bash
-git tag -a v1.0.0 -m "v1.0.0"
-git push origin v1.0.0
+gh workflow run release.yml --ref main -f version=v1.0.0
 ```
 
-工作流会执行静态校验，构建 Linux amd64/arm64 二进制，生成 `SHA256SUMS`，并自动创建带 Release Notes 的 GitHub Release。支持稳定版本（如 `v1.0.0`）和预发布版本（如 `v1.1.0-rc.1`）；预发布 Tag 会创建 Pre-release。
+工作流会对所选分支的当前提交执行静态校验，构建 Linux amd64/arm64 二进制并生成 `SHA256SUMS`。全部资产准备完成后，工作流会在该提交上同时创建 Tag 和带 Release Notes 的 GitHub Release，兼容 GitHub Immutable Releases。支持稳定版本（如 `v1.0.0`）和预发布版本（如 `v1.1.0-rc.1`）；预发布版本会创建 Pre-release。
 
 ## 当前限制
 

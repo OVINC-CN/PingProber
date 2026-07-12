@@ -10,7 +10,6 @@ PingProber 是一个面向 Linux 的轻量级 ICMP 延迟探测器。它按固�
 - 目标错峰调度，同一目标不会并发探测
 - 唯一业务指标 `pingprober_latency_ms`
 - 配置严格校验、健康检查和优雅退出
-- 可替换 Logger 接口，当前日志输出到 stdout
 
 ## 快速开始
 
@@ -48,53 +47,23 @@ sudo setcap cap_net_raw=+ep ./bin/pingprober
 
 ## systemd 部署
 
-生产环境建议通过 systemd 以非 root 用户运行，并由 systemd 仅向进程授予 `CAP_NET_RAW`。
-
-创建服务用户并安装文件：
-
-```bash
-sudo useradd --system --home-dir /var/lib/pingprober --create-home \
-  --shell /usr/sbin/nologin pingprober
-sudo install -D -m 0755 ./bin/pingprober /usr/local/bin/pingprober
-sudo install -D -m 0640 config.example.yaml /etc/pingprober/config.yaml
-sudo chown root:pingprober /etc/pingprober/config.yaml
-sudo -u pingprober /usr/local/bin/pingprober \
-  --config /etc/pingprober/config.yaml --check-config
-```
-
 创建 `/etc/systemd/system/pingprober.service`：
 
 ```ini
 [Unit]
 Description=PingProber ICMP latency exporter
-Documentation=https://github.com/OVINC-CN/PingProber
-Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=simple
-User=pingprober
-Group=pingprober
 ExecStart=/usr/local/bin/pingprober --config /etc/pingprober/config.yaml
-Restart=on-failure
-RestartSec=5s
-
-AmbientCapabilities=CAP_NET_RAW
-CapabilityBoundingSet=CAP_NET_RAW
-NoNewPrivileges=true
-
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-PrivateDevices=true
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-LockPersonality=true
-RestrictRealtime=true
-RestrictAddressFamilies=AF_INET AF_INET6
-UMask=0027
-LimitNOFILE=4096
+Restart=always
+RestartSec=5
+User=root
+Group=root
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=node-exporter
 
 [Install]
 WantedBy=multi-user.target
@@ -113,8 +82,6 @@ sudo systemctl status pingprober
 ```bash
 sudo journalctl -u pingprober -f
 ```
-
-修改配置后先执行 `--check-config`，再运行 `sudo systemctl restart pingprober`。升级二进制时无需执行 `setcap`，Capability 由 systemd Unit 在每次启动时授予。
 
 ## 配置
 
@@ -200,54 +167,3 @@ and on() (up{job="pingprober"} == 1)
 ```
 
 延迟序列缺失可能表示目标尚未成功、当前探测失败，或 Prometheus 没有抓取到服务。必须结合 Prometheus 自动生成的 `up` 指标判断服务本身是否可抓取。
-
-## 日志
-
-日志写入 stdout，格式示例：
-
-```text
-2026/07/12 10:00:00.123456 [INFO] PingProber started source=prober-shanghai-a targets=2 listen=:9115
-2026/07/12 10:00:03.123456 [WARN] ICMP probe failed target=10.0.0.1 error=icmp probe timed out
-2026/07/12 10:00:10.123456 [INFO] ICMP probe recovered target=10.0.0.1
-```
-
-探测失败只在首次失败或状态变化时记录，连续失败不会每周期刷屏。业务模块依赖 `Logger` 接口，后续可以替换日志实现。
-
-## 工程结构
-
-```text
-cmd/pingprober       CLI 与进程入口
-internal/config      YAML 解码与严格校验
-internal/prober      共享 ICMP Socket 与回复匹配
-internal/scheduler   目标调度和健康状态转换
-internal/metrics     Prometheus 延迟指标
-internal/httpserver  Metrics 与健康检查 HTTP 服务
-internal/logging     可替换 Logger 契约
-internal/app         生命周期编排与优雅退出
-```
-
-更详细的实现与部署说明：
-
-- [架构设计](docs/architecture.md)
-- [运维部署](docs/operations.md)
-
-## 发布
-
-Tag 与 Release 由发布工作流一次性创建，不要提前手动创建或推送 Tag。在 GitHub 的 **Actions → release → Run workflow** 中选择要发布的分支并输入版本号，例如 `v1.0.0`。
-
-也可以使用 GitHub CLI 触发：
-
-```bash
-gh workflow run release.yml --ref main -f version=v1.0.0
-```
-
-工作流会对所选分支的当前提交执行静态校验，构建 Linux amd64/arm64 二进制并生成 `SHA256SUMS`。全部资产准备完成后，工作流会在该提交上同时创建 Tag 和带 Release Notes 的 GitHub Release，兼容 GitHub Immutable Releases。支持稳定版本（如 `v1.0.0`）和预发布版本（如 `v1.1.0-rc.1`）；预发布版本会创建 Pre-release。
-
-## 当前限制
-
-- 只支持 IP 字面量，不解析域名。
-- 每个进程只有一个逻辑 Source。
-- Source 不支持绑定指定本地 IP。
-- 配置变更需要重启，不支持热更新。
-- 每周期只发送一个 Echo Request，不在进程内计算丢包率。
-- `/metrics` 不提供应用层鉴权，应在网络层限制访问。

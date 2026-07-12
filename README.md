@@ -7,7 +7,7 @@ PingProber 是一个面向 Linux 的轻量级 ICMP 延迟探测器。它按固�
 - IPv4 与 IPv6 ICMP Echo 探测
 - 每个协议族共享一个原始 ICMP Socket
 - 单一逻辑 Source，以及 Source/Target 双侧静态 Tags
-- 目标错峰调度，同一目标不会并发探测
+- 目标在 `interval - timeout` 窗口内错峰调度，同一目标不会并发探测
 - 唯一业务指标 `pingprober_latency_ms`
 - 配置严格校验、健康检查和优雅退出
 
@@ -118,7 +118,7 @@ targets:
 | `server.listen` | 否 | `:9115` | HTTP 监听地址，端口范围为 1–65535 |
 | `source.name` | 是 | - | UTF-8 逻辑来源标识，最长 128 字节，不允许控制字符 |
 | `source.tags` | 否 | `{}` | Source 静态 Tags，最多 16 个 Key |
-| `probe.interval` | 是 | - | 每个目标两次探测开始时间的间隔 |
+| `probe.interval` | 是 | - | 每个目标两次探测开始时间的间隔；首次探测在 `interval - timeout` 窗口内均匀错峰 |
 | `probe.timeout` | 否 | `3s` | 单次探测超时，必须小于 `interval` |
 | `targets[].address` | 是 | - | IPv4/IPv6 单播地址，不支持域名；IPv6 链路本地地址需包含 `%接口` Zone |
 | `targets[].tags` | 否 | `{}` | Target 静态 Tags，全体目标最多使用 16 个不同 Key |

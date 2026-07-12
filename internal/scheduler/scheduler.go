@@ -42,9 +42,10 @@ func New(cfg *config.Config, engine *prober.Engine, collector *metrics.Collector
 func (s *Scheduler) Run(ctx context.Context) {
 	var workers sync.WaitGroup
 	workers.Add(len(s.config.Targets))
+	staggerWindow := s.config.Probe.Interval.Duration - s.config.Probe.Timeout.Duration
 	for index := range s.config.Targets {
 		target := s.config.Targets[index]
-		stagger := time.Duration(index) * s.config.Probe.Interval.Duration / time.Duration(len(s.config.Targets))
+		stagger := time.Duration(index) * staggerWindow / time.Duration(len(s.config.Targets))
 		go func() {
 			defer workers.Done()
 			s.runTarget(ctx, target, stagger)

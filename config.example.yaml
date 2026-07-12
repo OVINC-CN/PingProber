@@ -1,0 +1,23 @@
+server:
+  listen: ":9115"
+
+source:
+  name: "prober-shanghai-a"
+  tags:
+    dc: "shanghai-a"
+    region: "cn-east"
+
+probe:
+  interval: 10s
+  timeout: 3s
+
+targets:
+  - address: "10.0.0.1"
+    tags:
+      dc: "beijing-a"
+      env: "prod"
+
+  - address: "2001:db8::10"
+    tags:
+      dc: "singapore-a"
+      env: "prod"

@@ -1,53 +1,71 @@
 # PingProber
 
-PingProber 是一个面向 Linux 的轻量级 ICMP 延迟探测器。它按固定周期探测配置中的 IPv4/IPv6 地址，并通过 Prometheus `/metrics` 接口暴露最近一次成功探测的往返延迟。
+[English](README.md) | [简体中文](README.zh-CN.md)
 
-## 功能
+PingProber is a lightweight ICMP latency prober for Linux. It probes the configured IPv4 and IPv6 addresses at a fixed interval and exposes the latest successful round-trip latency through a Prometheus `/metrics` endpoint.
 
-- IPv4 与 IPv6 ICMP Echo 探测
-- 每个协议族共享一个原始 ICMP Socket
-- 单一逻辑 Source，以及 Source/Target 双侧静态 Tags
-- 目标在 `interval - timeout` 窗口内错峰调度，同一目标不会并发探测
-- 唯一业务指标 `pingprober_latency_ms`
-- 配置严格校验、健康检查和优雅退出
+## Features
 
-## 快速开始
+- IPv4 and IPv6 ICMP Echo probing
+- One shared raw ICMP socket per address family
+- A single logical source with static tags on both sources and targets
+- Staggered target scheduling within the `interval - timeout` window, with no concurrent probes to the same target
+- A single application metric: `pingprober_latency_ms`
+- Strict configuration validation, health checks, and graceful shutdown
 
-要求：
+## Automated installation
+
+The installer requires Linux with systemd, root privileges, and an `amd64` or `arm64` CPU. It downloads the latest stable GitHub Release by default, verifies its SHA-256 checksum, installs the binary and configuration, and enables and starts the systemd service.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/OVINC-CN/PingProber/main/support-files/install.sh | sudo bash
+```
+
+To install a specific stable or prerelease version:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/OVINC-CN/PingProber/main/support-files/install.sh | sudo bash -s -- v1.2.3
+```
+
+The installer places the binary at `/usr/local/bin/pingprober` and creates `/etc/pingprober/config.yaml` from the matching release's example configuration on the first installation. Existing configuration is validated and preserved during upgrades.
+
+## Quick start
+
+Requirements:
 
 - Go 1.26
-- Linux 运行环境
-- 进程拥有 `CAP_NET_RAW`
+- A Linux runtime environment
+- `CAP_NET_RAW` for the process
 
-构建：
+Build:
 
 ```bash
 GOTOOLCHAIN=local go build -o bin/pingprober ./cmd/pingprober
 ```
 
-复制并检查配置：
+Copy and validate the configuration:
 
 ```bash
 cp config.example.yaml config.yaml
 ./bin/pingprober --config ./config.yaml --check-config
 ```
 
-启动：
+Start the service manually:
 
 ```bash
 sudo setcap cap_net_raw=+ep ./bin/pingprober
 ./bin/pingprober --config ./config.yaml
 ```
 
-配置中的 `server.listen` 默认为 `:9115`。启动后可访问：
+`server.listen` defaults to `:9115`. Once PingProber is running, the following endpoints are available:
 
 - `GET /metrics`
 - `GET /healthz`
 - `GET /readyz`
 
-## systemd 部署
+## Manual systemd deployment
 
-创建 `/etc/systemd/system/pingprober.service`：
+Create `/etc/systemd/system/pingprober.service`:
 
 ```ini
 [Unit]
@@ -69,7 +87,7 @@ SyslogIdentifier=node-exporter
 WantedBy=multi-user.target
 ```
 
-加载并启动：
+Reload systemd and start PingProber:
 
 ```bash
 sudo systemctl daemon-reload
@@ -77,13 +95,13 @@ sudo systemctl enable --now pingprober
 sudo systemctl status pingprober
 ```
 
-日志由 stdout 自动进入 journald：
+Standard output is sent to journald automatically:
 
 ```bash
 sudo journalctl -u pingprober -f
 ```
 
-## 配置
+## Configuration
 
 ```yaml
 server:
@@ -111,25 +129,23 @@ targets:
       env: "prod"
 ```
 
-字段说明：
-
-| 字段 | 必填 | 默认值 | 说明 |
+| Field | Required | Default | Description |
 | --- | --- | --- | --- |
-| `server.listen` | 否 | `:9115` | HTTP 监听地址，端口范围为 1–65535 |
-| `source.name` | 是 | - | UTF-8 逻辑来源标识，最长 128 字节，不允许控制字符 |
-| `source.tags` | 否 | `{}` | Source 静态 Tags，最多 16 个 Key |
-| `probe.interval` | 是 | - | 每个目标两次探测开始时间的间隔；首次探测在 `interval - timeout` 窗口内均匀错峰 |
-| `probe.timeout` | 否 | `3s` | 单次探测超时，必须小于 `interval` |
-| `targets[].address` | 是 | - | IPv4/IPv6 单播地址，不支持域名；IPv6 链路本地地址需包含 `%接口` Zone |
-| `targets[].tags` | 否 | `{}` | Target 静态 Tags，全体目标最多使用 16 个不同 Key |
+| `server.listen` | No | `:9115` | HTTP listen address; the port must be between 1 and 65535 |
+| `source.name` | Yes | - | Logical UTF-8 source identifier, up to 128 bytes with no control characters |
+| `source.tags` | No | `{}` | Static source tags, with up to 16 keys |
+| `probe.interval` | Yes | - | Interval between the start of two probes to each target; initial probes are evenly staggered within the `interval - timeout` window |
+| `probe.timeout` | No | `3s` | Timeout for one probe; it must be shorter than `interval` |
+| `targets[].address` | Yes | - | IPv4 or IPv6 unicast address; hostnames are unsupported, and an IPv6 link-local address must include its `%interface` zone |
+| `targets[].tags` | No | `{}` | Static target tags, with up to 16 distinct keys across all targets |
 
-配置最多包含 1,000 个唯一目标，单个 Tag Value 最长 256 字节。YAML 未知字段、重复地址、组播/未指定地址、非法 Tag Key 和多个 YAML 文档都会导致启动失败。
+A configuration can contain up to 1,000 unique targets, and each tag value can contain up to 256 bytes. Unknown YAML fields, duplicate addresses, multicast or unspecified addresses, invalid tag keys, and multiple YAML documents cause startup to fail.
 
-`source` 是逻辑标识，不会绑定 ICMP 的本地出口 IP；实际出口由操作系统路由表决定。
+`source` is a logical identifier and does not bind ICMP traffic to a local source IP. The operating system routing table determines the actual outbound address.
 
-## Prometheus 指标
+## Prometheus metric
 
-PingProber 使用独立 Registry，只注册一个业务指标：
+PingProber uses an isolated registry and registers only one application metric:
 
 ```text
 # HELP pingprober_latency_ms Latest successful ICMP round-trip latency in milliseconds.
@@ -137,13 +153,13 @@ PingProber 使用独立 Registry，只注册一个业务指标：
 pingprober_latency_ms{ip_version="4",source="prober-shanghai-a",source_dc="shanghai-a",source_region="cn-east",target="10.0.0.1",target_dc="beijing-a",target_env="prod"} 12.346
 ```
 
-- 单位为毫秒。
-- 数值四舍五入到 `0.001 ms`；Prometheus 文本编码不会强制补零，因此 `1.200` 可能显示为 `1.2`。
-- Source Tags 映射为 `source_<key>`，Target Tags 映射为 `target_<key>`。
-- 首次成功前不创建目标序列。
-- 目标超时或发送失败时立即删除序列；后续成功时重新创建。
+- Values are measured in milliseconds.
+- Values are rounded to `0.001 ms`. Prometheus text encoding does not preserve trailing zeros, so `1.200` may be displayed as `1.2`.
+- Source tags become `source_<key>` labels, and target tags become `target_<key>` labels.
+- A target series is not created until its first successful probe.
+- A timeout or send failure immediately deletes the series. A later successful probe recreates it.
 
-抓取配置示例：
+Example scrape configuration:
 
 ```yaml
 scrape_configs:
@@ -153,17 +169,17 @@ scrape_configs:
       - targets: ["pingprober:9115"]
 ```
 
-查询延迟：
+Query latency:
 
 ```promql
 pingprober_latency_ms{source_dc="shanghai-a", target_dc="beijing-a"}
 ```
 
-检查已知目标是否缺少延迟数据：
+Check whether a known target has no latency data:
 
 ```promql
 absent(pingprober_latency_ms{target="10.0.0.1"})
 and on() (up{job="pingprober"} == 1)
 ```
 
-延迟序列缺失可能表示目标尚未成功、当前探测失败，或 Prometheus 没有抓取到服务。必须结合 Prometheus 自动生成的 `up` 指标判断服务本身是否可抓取。
+A missing latency series can mean that the target has not succeeded yet, its current probe failed, or Prometheus could not scrape the service. Always check it together with the automatically generated Prometheus `up` metric to determine whether the service itself is reachable.

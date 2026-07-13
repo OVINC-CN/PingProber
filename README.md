@@ -1,107 +1,66 @@
-# PingProber
+<div align="center">
+  <br>
+  <img src="assets/logo.png" alt="PingProber logo" width="80">
+  <h1>PingProber</h1>
+  <p>A lightweight, production-ready ICMP latency exporter for Prometheus.</p>
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+  <p>
+    <a href="https://github.com/OVINC-CN/PingProber/actions/workflows/ci.yml"><img src="https://github.com/OVINC-CN/PingProber/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="https://github.com/OVINC-CN/PingProber/releases"><img src="https://img.shields.io/github/v/release/OVINC-CN/PingProber" alt="Release"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/OVINC-CN/PingProber" alt="License"></a>
+    <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go" alt="Go 1.26">
+    <img src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black" alt="Linux">
+  </p>
 
-PingProber is a lightweight ICMP latency prober for Linux. It probes the configured IPv4 and IPv6 addresses at a fixed interval and exposes the latest successful round-trip latency through a Prometheus `/metrics` endpoint.
+  <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
+</div>
+
+PingProber probes configured IPv4 and IPv6 addresses at fixed intervals and exports the latest successful round-trip latency through a Prometheus `/metrics` endpoint. It is designed for simple, predictable deployment on Linux hosts.
 
 ## Features
 
 - IPv4 and IPv6 ICMP Echo probing
 - One shared raw ICMP socket per address family
-- A single logical source with static tags on both sources and targets
-- Staggered target scheduling within the `interval - timeout` window, with no concurrent probes to the same target
-- A single application metric: `pingprober_latency_ms`
+- Static labels for both the logical source and each target
+- Staggered scheduling within the `interval - timeout` window
+- No concurrent probes to the same target
+- One focused application metric: `pingprober_latency_ms`
 - Strict configuration validation, health checks, and graceful shutdown
 
-## Automated installation
+## Install
 
-The installer requires Linux with systemd, root privileges, and an `amd64` or `arm64` CPU. It downloads the latest stable GitHub Release by default, verifies its SHA-256 checksum, installs the binary and configuration, and enables and starts the systemd service.
+The installer supports Linux systems with systemd on `amd64` and `arm64`. It requires root privileges, `curl`, and `sha256sum`.
+
+Install the latest stable release:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/OVINC-CN/PingProber/main/support-files/install.sh | sudo bash
 ```
 
-To install a specific stable or prerelease version:
+Install a specific stable or prerelease version:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/OVINC-CN/PingProber/main/support-files/install.sh | sudo bash -s -- v1.2.3
 ```
 
-The installer places the binary at `/usr/local/bin/pingprober` and creates `/etc/pingprober/config.yaml` from the matching release's example configuration on the first installation. Existing configuration is validated and preserved during upgrades.
+The installer:
 
-## Quick start
+- downloads the matching GitHub Release and verifies its SHA-256 checksum;
+- installs the binary at `/usr/local/bin/pingprober`;
+- creates `/etc/pingprober/config.yaml` on first install;
+- preserves and validates the existing configuration during upgrades;
+- installs, enables, and starts `pingprober.service`.
 
-Requirements:
-
-- Go 1.26
-- A Linux runtime environment
-- `CAP_NET_RAW` for the process
-
-Build:
+Check the service after installation:
 
 ```bash
-GOTOOLCHAIN=local go build -o bin/pingprober ./cmd/pingprober
-```
-
-Copy and validate the configuration:
-
-```bash
-cp config.example.yaml config.yaml
-./bin/pingprober --config ./config.yaml --check-config
-```
-
-Start the service manually:
-
-```bash
-sudo setcap cap_net_raw=+ep ./bin/pingprober
-./bin/pingprober --config ./config.yaml
-```
-
-`server.listen` defaults to `:9115`. Once PingProber is running, the following endpoints are available:
-
-- `GET /metrics`
-- `GET /healthz`
-- `GET /readyz`
-
-## Manual systemd deployment
-
-Create `/etc/systemd/system/pingprober.service`:
-
-```ini
-[Unit]
-Description=PingProber ICMP latency exporter
-After=network-online.target
-
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/pingprober --config /etc/pingprober/config.yaml
-Restart=always
-RestartSec=5
-User=root
-Group=root
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=node-exporter
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Reload systemd and start PingProber:
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now pingprober
 sudo systemctl status pingprober
-```
-
-Standard output is sent to journald automatically:
-
-```bash
 sudo journalctl -u pingprober -f
 ```
 
 ## Configuration
+
+Edit `/etc/pingprober/config.yaml` when installed with the script, or copy [`config.example.yaml`](config.example.yaml) for a source build:
 
 ```yaml
 server:
@@ -132,20 +91,37 @@ targets:
 | Field | Required | Default | Description |
 | --- | --- | --- | --- |
 | `server.listen` | No | `:9115` | HTTP listen address; the port must be between 1 and 65535 |
-| `source.name` | Yes | - | Logical UTF-8 source identifier, up to 128 bytes with no control characters |
+| `source.name` | Yes | — | Logical UTF-8 source identifier, up to 128 bytes with no control characters |
 | `source.tags` | No | `{}` | Static source tags, with up to 16 keys |
-| `probe.interval` | Yes | - | Interval between the start of two probes to each target; initial probes are evenly staggered within the `interval - timeout` window |
+| `probe.interval` | Yes | — | Interval between probe starts for each target; initial probes are evenly staggered within `interval - timeout` |
 | `probe.timeout` | No | `3s` | Timeout for one probe; it must be shorter than `interval` |
-| `targets[].address` | Yes | - | IPv4 or IPv6 unicast address; hostnames are unsupported, and an IPv6 link-local address must include its `%interface` zone |
+| `targets[].address` | Yes | — | IPv4 or IPv6 unicast address; hostnames are unsupported, and IPv6 link-local addresses require a `%interface` zone |
 | `targets[].tags` | No | `{}` | Static target tags, with up to 16 distinct keys across all targets |
 
-A configuration can contain up to 1,000 unique targets, and each tag value can contain up to 256 bytes. Unknown YAML fields, duplicate addresses, multicast or unspecified addresses, invalid tag keys, and multiple YAML documents cause startup to fail.
+A configuration can contain up to 1,000 unique targets, and each tag value can contain up to 256 bytes. Unknown YAML fields, duplicate addresses, multicast or unspecified addresses, invalid tag keys, and multiple YAML documents cause validation to fail.
 
-`source` is a logical identifier and does not bind ICMP traffic to a local source IP. The operating system routing table determines the actual outbound address.
+`source` is a logical identifier and does not bind ICMP traffic to a local IP. The operating system routing table selects the actual outbound address.
 
-## Prometheus metric
+Validate changes before restarting the service:
 
-PingProber uses an isolated registry and registers only one application metric:
+```bash
+sudo /usr/local/bin/pingprober --config /etc/pingprober/config.yaml --check-config
+sudo systemctl restart pingprober
+```
+
+## Endpoints
+
+PingProber listens on `:9115` by default:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /metrics` | Prometheus metrics |
+| `GET /healthz` | Process health check |
+| `GET /readyz` | Readiness check |
+
+## Prometheus
+
+PingProber uses an isolated registry and exposes one application metric:
 
 ```text
 # HELP pingprober_latency_ms Latest successful ICMP round-trip latency in milliseconds.
@@ -153,11 +129,10 @@ PingProber uses an isolated registry and registers only one application metric:
 pingprober_latency_ms{ip_version="4",source="prober-shanghai-a",source_dc="shanghai-a",source_region="cn-east",target="10.0.0.1",target_dc="beijing-a",target_env="prod"} 12.346
 ```
 
-- Values are measured in milliseconds.
-- Values are rounded to `0.001 ms`. Prometheus text encoding does not preserve trailing zeros, so `1.200` may be displayed as `1.2`.
-- Source tags become `source_<key>` labels, and target tags become `target_<key>` labels.
-- A target series is not created until its first successful probe.
-- A timeout or send failure immediately deletes the series. A later successful probe recreates it.
+- Values are measured in milliseconds and rounded to `0.001 ms`.
+- Source tags become `source_<key>` labels; target tags become `target_<key>` labels.
+- A target series appears only after its first successful probe.
+- A timeout or send failure deletes the series; a later success recreates it.
 
 Example scrape configuration:
 
@@ -169,17 +144,60 @@ scrape_configs:
       - targets: ["pingprober:9115"]
 ```
 
-Query latency:
+Example query:
 
 ```promql
 pingprober_latency_ms{source_dc="shanghai-a", target_dc="beijing-a"}
 ```
 
-Check whether a known target has no latency data:
+Check whether a known target has no latency data while the exporter is reachable:
 
 ```promql
 absent(pingprober_latency_ms{target="10.0.0.1"})
 and on() (up{job="pingprober"} == 1)
 ```
 
-A missing latency series can mean that the target has not succeeded yet, its current probe failed, or Prometheus could not scrape the service. Always check it together with the automatically generated Prometheus `up` metric to determine whether the service itself is reachable.
+## Build from source
+
+Requirements: Go 1.26, Linux, and permission to use raw ICMP sockets.
+
+```bash
+GOTOOLCHAIN=local go build -o bin/pingprober ./cmd/pingprober
+cp config.example.yaml config.yaml
+./bin/pingprober --config ./config.yaml --check-config
+sudo setcap cap_net_raw=+ep ./bin/pingprober
+./bin/pingprober --config ./config.yaml
+```
+
+## Manual systemd deployment
+
+Create `/etc/systemd/system/pingprober.service`:
+
+```ini
+[Unit]
+Description=PingProber ICMP latency exporter
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/pingprober --config /etc/pingprober/config.yaml
+Restart=always
+RestartSec=5
+User=root
+Group=root
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=node-exporter
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now pingprober
+```
+
+## License
+
+PingProber is available under the [MIT License](LICENSE).
